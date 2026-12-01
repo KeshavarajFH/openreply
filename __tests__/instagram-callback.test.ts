@@ -160,4 +160,38 @@ describe("Instagram OAuth callback", () => {
     );
     expect(mockPrisma.instagramAccount.create).not.toHaveBeenCalled();
   });
+
+  it("logs the permissions Meta granted a Unified login token", async () => {
+    vi.stubEnv("META_LOGIN_CONFIG_ID", "config");
+    vi.stubEnv("META_APP_ID", "app");
+    vi.stubEnv("FACEBOOK_APP_SECRET", "secret");
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    mockExchange.mockResolvedValue({ accessToken: "suat", userId: "" });
+    respond({
+      data: {
+        type: "SYSTEM_USER",
+        scopes: ["instagram_basic", "instagram_manage_messages"],
+        granular_scopes: [
+          { scope: "instagram_basic", target_ids: ["ig1"] },
+          { scope: "instagram_manage_messages", target_ids: ["ig1"] },
+          { scope: "pages_show_list", target_ids: ["page1"] },
+        ],
+      },
+    });
+    respond({ data: [] });
+
+    await callback();
+
+    const logged = JSON.stringify(info.mock.calls);
+    expect(info).toHaveBeenCalledWith(
+      "[Instagram Callback] Unified login token granted:",
+      {
+        type: "SYSTEM_USER",
+        scopes: ["instagram_basic", "instagram_manage_messages"],
+        instagramTargetIds: ["ig1"],
+      }
+    );
+    expect(logged).not.toContain("suat");
+    info.mockRestore();
+  });
 });

@@ -978,22 +978,48 @@ export async function subscribeInstagramAccountToWebhooks(
   return handleResponse(response);
 }
 
+export type UnifiedTokenInfo = {
+  /** Null when the token never expires. */
+  expiresAt: Date | null;
+  /** SYSTEM_USER for a business integration token, USER otherwise. */
+  type: string | null;
+  scopes: string[];
+  /** Instagram account IDs Meta attached to the token's Instagram permissions. */
+  instagramTargetIds: string[];
+};
+
 /**
- * When a Unified login token expires, or null if it never does. The expiry is
- * set by the login configuration, so it is read from the token rather than
- * assumed. Asked with the app's own token, which debug_token accepts for any
- * token the app issued.
+ * What Meta granted a Unified login token. The expiry is set by the login
+ * configuration, so it is read from the token rather than assumed, and the
+ * permissions show whether Meta kept business_management, without which no
+ * Instagram account is assigned. Asked with the app's own token, which
+ * debug_token accepts for any token the app issued.
  */
-export async function getUnifiedTokenExpiry(
+export async function getUnifiedTokenInfo(
   accessToken: string,
   appId: string,
   appSecret: string
-): Promise<Date | null> {
+): Promise<UnifiedTokenInfo> {
   const data = (await debugToken(accessToken, `${appId}|${appSecret}`)) as {
-    data?: { expires_at?: number };
+    data?: {
+      expires_at?: number;
+      type?: string;
+      scopes?: string[];
+      granular_scopes?: { scope: string; target_ids?: string[] }[];
+    };
   };
-  const expiresAt = data.data?.expires_at;
-  return expiresAt ? new Date(expiresAt * 1000) : null;
+  const token = data.data ?? {};
+  const instagramTargetIds = new Set<string>();
+  for (const grant of token.granular_scopes ?? []) {
+    if (!grant.scope.startsWith("instagram_")) continue;
+    for (const id of grant.target_ids ?? []) instagramTargetIds.add(id);
+  }
+  return {
+    expiresAt: token.expires_at ? new Date(token.expires_at * 1000) : null,
+    type: token.type ?? null,
+    scopes: token.scopes ?? [],
+    instagramTargetIds: [...instagramTargetIds],
+  };
 }
 
 export async function debugToken(inputToken: string, accessToken: string) {

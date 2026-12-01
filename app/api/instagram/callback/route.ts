@@ -6,7 +6,7 @@ import { canConnectInstagramAccount } from "@/lib/instagram-accounts";
 import {
   getAssignedInstagramAccounts,
   getLongLivedToken,
-  getUnifiedTokenExpiry,
+  getUnifiedTokenInfo,
   getUserInfo,
   subscribeInstagramAccountToWebhooks,
 } from "@/lib/meta/client";
@@ -61,15 +61,25 @@ export async function GET(request: NextRequest) {
     if (unifiedLogin) {
       // The code already yields the final token. Its lifetime comes from the
       // login configuration, so read it rather than assume one; failing to
-      // read it only costs the expiry date shown in Settings.
+      // read it only costs the expiry date shown in Settings and the
+      // permission log below.
       accessToken = codeToken;
-      tokenExpiresAt = await getUnifiedTokenExpiry(
+      const tokenInfo = await getUnifiedTokenInfo(
         accessToken,
         requireEnv("META_APP_ID"),
         requireEnv("FACEBOOK_APP_SECRET")
-      ).catch((expiryError) => {
-        console.warn("[Instagram Callback] Token expiry unknown:", expiryError);
+      ).catch((infoError) => {
+        console.warn("[Instagram Callback] Token details unknown:", infoError);
         return null;
+      });
+      tokenExpiresAt = tokenInfo?.expiresAt ?? null;
+      // Meta can silently drop business_management from the token, which
+      // leaves no Instagram account assigned. Log what it granted (never the
+      // token) so a failed connect shows which permission went missing.
+      console.info("[Instagram Callback] Unified login token granted:", {
+        type: tokenInfo?.type,
+        scopes: tokenInfo?.scopes,
+        instagramTargetIds: tokenInfo?.instagramTargetIds,
       });
       // One Unified login can grant several Instagram accounts; connect each.
       accountIds = (await getAssignedInstagramAccounts(accessToken)).map(
